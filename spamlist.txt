@@ -1,6 +1,6 @@
 # CallSieve known-spam list, format 2: number,distinct_reports and prefix*,distinct_numbers
 # Source: FTC Do Not Call Reported Calls Data (public, unverified reports)
-# generated=2026-11-30 window_days=3 days_used=3 min_reports=3 numbers=208 prefixes=65
+# generated=2026-12-01 window_days=3 days_used=3 min_reports=3 numbers=208 prefixes=65
 8337313517,139
 2178637204,128
 8553572036,40
