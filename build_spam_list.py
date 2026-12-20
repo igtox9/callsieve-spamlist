@@ -8,13 +8,13 @@ supported route.) A free key from https://api.data.gov/signup is required and
 is read from the FTC_API_KEY environment variable.
 
 The FTC posts one day of reports each weekday, and spam callers change
-numbers within days, so the list is built from only the WINDOW_DAYS most
+numbers within days, so the legacy list is built from only the WINDOW_DAYS most
 recent days that have reports. (Days, not calendar dates: nothing is posted
 at weekends, and a plain "last 3 dates" would be nearly empty every Monday.)
 
 Each run:
   1. Downloads recent days that are not yet in the local cache folder (newest
-     first) until WINDOW_DAYS days with reports are cached, staying inside the
+     first) through LOOKBACK_DAYS calendar days, staying inside the
      API's hourly rate limit. A day that does not fit is saved part-way and
      finished by a later run.
   2. Counts how many DIFFERENT people reported each number in those days and
@@ -42,8 +42,8 @@ import urllib.parse
 import urllib.request
 
 WINDOW_DAYS = 3         # most recent days WITH reports that make up the list
-LOOKBACK_DAYS = 10      # how far back to look for those days (weekends, holidays)
-MIN_REPORTS = 3         # floor: fewer distinct reporters than this is never published
+LOOKBACK_DAYS = 30      # how far back to look for those days (weekends, holidays)
+MIN_REPORTS = 3         # floor: fewer distinct reporters than this is excluded from legacy rows
 MIN_DAYS_TO_PUBLISH = WINDOW_DAYS
 PREFIX_LENGTH = 6       # area code + exchange
 PREFIX_MIN_NUMBERS = 5      # different numbers reported in one block...
@@ -299,6 +299,29 @@ class Api:
         return progress["offset"]
 
 
+def risk_lines(dated_rows, today):
+    """Each reporter contributes once, at their freshest weight. Never export identities."""
+    weights = {}
+    dates = set()
+    for day, rows in dated_rows:
+        age = (today - day).days
+        if not 1 <= age <= LOOKBACK_DAYS:
+            continue
+        weight = 4 if age <= 7 else 2 if age <= 14 else 1
+        for number, who in rows:
+            dates.add(day)
+            people = weights.setdefault(number, {})
+            people[who] = max(weight, people.get(who, 0))
+    if not dates:
+        return []
+    lines = [f"# history through={max(dates)} days={len(dates)} lookback={LOOKBACK_DAYS}"]
+    for number, people in sorted(weights.items()):
+        if len(people) >= 2:
+            # Quarter units allow decay even for a pair of older reports.
+            lines.append(f"# risk {number},{len(people)},{sum(people.values())}")
+    return lines
+
+
 def main(out_path="spamlist.txt", cache_dir="daily"):
     key = os.environ.get("FTC_API_KEY", "").strip()
     if not key:
@@ -314,16 +337,10 @@ def main(out_path="spamlist.txt", cache_dir="daily"):
     api = Api(key)
     day, progress = None, None
     try:
-        # Yesterday backwards: today's reports are not complete yet. Stop as
-        # soon as the newest WINDOW_DAYS days with reports are in the cache.
-        with_reports = 0
+        # Yesterday backwards: today's reports are not complete yet. Backfill older dates last.
         for back in range(1, LOOKBACK_DAYS + 1):
-            if with_reports >= WINDOW_DAYS:
-                break
             day = today - dt.timedelta(days=back)
             if os.path.exists(cache_path(cache_dir, day)):
-                if os.path.getsize(cache_path(cache_dir, day)) > 0:
-                    with_reports += 1
                 continue
             rows, offset = read_part(cache_dir, day)
             progress = {"rows": rows, "offset": offset}
@@ -337,8 +354,6 @@ def main(out_path="spamlist.txt", cache_dir="daily"):
             write_day(cache_dir, day, progress["rows"])
             if os.path.exists(part_path(cache_dir, day)):
                 os.remove(part_path(cache_dir, day))
-            if progress["rows"]:
-                with_reports += 1
             print(f"{day}: {total} reports, {len(progress['rows'])} with a valid number, "
                   f"{len(set(progress['rows']))} distinct number+reporter pairs; "
                   f"this run saw {progress.get('seen', 0)} records with "
@@ -368,8 +383,11 @@ def main(out_path="spamlist.txt", cache_dir="daily"):
     prefix_counts = count_prefixes(days)
     prefixes = hot_prefixes(prefix_counts)
     lines = build_lines(counts, today, len(used), prefixes=prefixes)
+    history = risk_lines(((dt.date.fromisoformat(n[:-4]), read_day(os.path.join(cache_dir, n)))
+                          for n in non_empty), today)
+    print(f"History includes {max(0, len(history) - 1)} candidates.")
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(lines) + "\n")
+        f.write("\n".join(lines + history) + "\n")
     print(f"Wrote {len(lines) - 3 - len(prefixes)} numbers and {len(prefixes)} number blocks to {out_path}")
     print_block_stats(counts, prefix_counts)
     return 0

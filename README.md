@@ -17,3 +17,9 @@ Numbers and blocks drop off on their own once they fall out of the 3-day window.
 `build_spam_list.py` builds the list; the workflow in `.github/workflows` runs
 it every few hours. It needs a free API key from https://api.data.gov/signup,
 stored as a repository secret named `FTC_API_KEY`. No personal data is collected: the app only downloads this file.
+
+### Smart screening history
+
+The format 2 rows and prefix thresholds below the header still cover the most recent three reporting days. New clients also read a comment extension covering the last 30 completed UTC calendar days. Each hourly run fetches the newest days first and resumes older backfill within the existing request budget. Partial days stay out of both lists. The history header gives the latest observation date and number of populated dates.
+
+Each `# risk number,distinct,quarters` row requires at least two distinct reporter proxies. A proxy contributes 4 units at 1–7 days, 2 at 8–14 days or 1 at 15–30 days, using only its newest report. The row replaces the legacy exact match for Smart scoring. Never sum both. These are unverified complaint signals. No reporter locations appear in the extension.

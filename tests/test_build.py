@@ -140,3 +140,19 @@ class BuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HistoryTest(unittest.TestCase):
+    def test_boundaries_and_distinct_people(self):
+        today = dt.date(2026, 12, 20)
+        rows = [(today - dt.timedelta(days=d), [("2125550101", who)])
+                for d, who in [(0,"x"), (7,"a"), (8,"a"), (14,"b"), (15,"c"), (30,"d"), (31,"e")]]
+        self.assertEqual(b.risk_lines(rows, today), [
+            "# history through=2026-12-13 days=5 lookback=30", "# risk 2125550101,4,8"])
+
+    def test_pairs_only_in_extension(self):
+        today = dt.date(2026, 12, 20)
+        rows = [("2125550100", "a"), ("2125550100", "b"), ("2125550101", "a")]
+        extra = b.risk_lines([(today - dt.timedelta(days=2), rows)], today)
+        self.assertEqual(extra[1:], ["# risk 2125550100,2,8"])
+        self.assertTrue(all(line.startswith("#") for line in extra))
+        self.assertEqual(data_lines(b.count_reporters([rows])), [])
