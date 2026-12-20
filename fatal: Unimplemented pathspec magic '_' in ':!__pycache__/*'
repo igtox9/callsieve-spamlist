@@ -1,0 +1,7 @@
+cat: 'fatal:': No such file or directory
+cat: Unimplemented: No such file or directory
+cat: pathspec: No such file or directory
+cat: magic: No such file or directory
+cat: _: No such file or directory
+cat: in: No such file or directory
+cat: ':!__pycache__/*': No such file or directory
